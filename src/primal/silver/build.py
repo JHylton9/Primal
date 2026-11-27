@@ -11,9 +11,9 @@ import duckdb
 
 from primal import bronze
 from primal.db import layer_schema, quote
-from primal.silver import crime_stats, sanitize, traffic_fines
+from primal.silver import crime_stats, persons, sanitize, traffic_fines
 
-STEPS = (traffic_fines, crime_stats)
+STEPS = (traffic_fines, crime_stats, persons)
 
 
 def build(database, group):

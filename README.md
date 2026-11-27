@@ -22,6 +22,7 @@ tests/<layer>/      unit tests per layer (synthetic fixtures only)
 docs/
   group01_schema_docs.md   data dictionary across all layers
   phase1/                  Bronze methodology and verification
+  phase2/                  Silver methodology and results
 data/raw/           supplied extracts (git-ignored; copy in locally)
 ```
 

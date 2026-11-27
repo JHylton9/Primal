@@ -32,11 +32,51 @@ CRIME_DOC = [
 ]
 
 
-def write_raw(raw_dir, fines=MESSY_FINES, crime=None):
+WANTED_SCHEMA = "person_id INTEGER, name VARCHAR, offence VARCHAR, division VARCHAR, date_listed DATE, status VARCHAR"
+MISSING_SCHEMA = ("person_id INTEGER, name VARCHAR, gender VARCHAR, age INTEGER, division VARCHAR, "
+                  "date_reported DATE, status VARCHAR")
+EVENTS_SCHEMA = ("event_id INTEGER, person_id INTEGER, record_type VARCHAR, name VARCHAR, offence_or_age VARCHAR, "
+                 "division VARCHAR, previous_status VARCHAR, new_status VARCHAR, event_type VARCHAR, "
+                 "event_timestamp TIMESTAMP")
+
+WANTED = [
+    (101, "DAVE EDWARDS", "Murder", "St. James", "2026-01-10", "WANTED"),
+    (102, " LEROY   GRAY ", "Assault", "Westmoreland", "2026-01-12", "wanted "),
+]
+# person_id 101 also exists in the missing register: a different person.
+MISSING = [
+    (201, "Tiana Williams", "female", 14, "St. Andrew Central", "2026-02-05", "MISSING"),
+    (101, "Kim Lee", "Female", 30, "St. Ann", "2026-02-07", "MISSING"),
+]
+EVENTS = [
+    # Arrival order deliberately differs from time order.
+    (3, 201, "MISSING", "Tiana Williams", "14", "St. Andrew Central", "MISSING", "LOCATED_SAFE", "UPDATE",
+     "2026-03-04 11:00"),
+    (1, 101, "WANTED", "DAVE EDWARDS", "Murder", "St. James", "WANTED", "APPREHENDED", "UPDATE", "2026-03-01 09:30"),
+    (1, 101, "WANTED", "DAVE EDWARDS", "Murder", "St. James", "WANTED", "APPREHENDED", "UPDATE", "2026-03-01 09:30"),
+    # New person via CDC, then a division transfer with no status change (still a new version).
+    (2, 108, "WANTED", "SAMUEL BROWN", "Murder", "Kingston Central", "NONE", "WANTED", "INSERT", "2026-03-05 16:45"),
+    (4, 108, "WANTED", "SAMUEL BROWN", "Murder", "Kingston Western", "WANTED", "WANTED", "UPDATE", "2026-03-06 10:00"),
+    # No-op: status unchanged and every other field empty (carried forward).
+    (5, 102, "WANTED", None, None, None, "WANTED", "WANTED", "UPDATE", "2026-03-07 10:00"),
+]
+
+
+def write_persons(path, wanted=WANTED, missing=MISSING, events=EVENTS):
+    if path.exists():
+        path.unlink()
+    with duckdb.connect(str(path)) as c:
+        for table, schema, rows in (("raw_wanted_persons", WANTED_SCHEMA, wanted),
+                                    ("raw_missing_persons", MISSING_SCHEMA, missing),
+                                    ("cdc_person_status_events", EVENTS_SCHEMA, events)):
+            c.execute(f"CREATE TABLE {table} ({schema})")
+            if rows:
+                c.executemany(f"INSERT INTO {table} VALUES ({', '.join('?' * len(rows[0]))})", rows)
+
+
+def write_raw(raw_dir, fines=MESSY_FINES, crime=None, persons=None):
     raw_dir.mkdir(parents=True, exist_ok=True)
     (raw_dir / CSV_FILE).write_text(fines, encoding="utf-8")
     (raw_dir / JSON_FILE).write_text(json.dumps(CRIME_DOC if crime is None else crime), encoding="utf-8")
-    if not (raw_dir / DB_FILE).exists():
-        with duckdb.connect(str(raw_dir / DB_FILE)) as c:
-            for table in ("raw_wanted_persons", "raw_missing_persons", "cdc_person_status_events"):
-                c.execute(f"CREATE TABLE {table} (person_id INTEGER, status VARCHAR)")
+    if persons is not None or not (raw_dir / DB_FILE).exists():
+        write_persons(raw_dir / DB_FILE, **(persons or {}))

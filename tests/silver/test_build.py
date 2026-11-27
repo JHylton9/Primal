@@ -135,7 +135,7 @@ class GateAndCliTest(SilverTestCase):
         command = [sys.executable, "-m", "primal", "silver", "build", "--group", GROUP, "--database", str(self.db)]
         result = subprocess.run(command, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(json.loads(result.stdout)["tables"]), 3)
+        self.assertEqual(len(json.loads(result.stdout)["tables"]), 4)
 
 
 if __name__ == "__main__":
