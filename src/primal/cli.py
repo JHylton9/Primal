@@ -5,7 +5,7 @@ import json
 import sys
 from pathlib import Path
 
-from primal import bronze
+from primal import bronze, silver
 from primal.config import DEFAULT_GROUP, DEFAULT_RAW_DIR, default_database
 
 
@@ -22,6 +22,10 @@ def build_parser():
     ingest_parser.add_argument("--raw-dir", type=Path, default=DEFAULT_RAW_DIR)
     ingest_parser.add_argument("--source-schema", default="main", help="Operational source schema")
     bronze_cmds.add_parser("audit", parents=[common], help="Verify lineage metadata and counts")
+
+    silver_parser = layers.add_parser("silver", help="Phase 2: cleansing, unnesting, CDC/SCD2")
+    silver_cmds = silver_parser.add_subparsers(dest="command", required=True)
+    silver_cmds.add_parser("build", parents=[common], help="Rebuild all Silver tables from Bronze")
     return parser
 
 
@@ -32,8 +36,10 @@ def main(argv=None):
     try:
         if (args.layer, args.command) == ("bronze", "ingest"):
             result = bronze.ingest(args.raw_dir, database, args.group, args.source_schema)
-        else:
+        elif (args.layer, args.command) == ("bronze", "audit"):
             result = bronze.audit(database, args.group)
+        else:
+            result = silver.build(database, args.group)
     except (ValueError, OSError, RuntimeError) as exc:
         parser.exit(1, f"Error: {exc}\n")
     print(json.dumps(result, indent=2, default=str))

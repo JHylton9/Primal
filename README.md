@@ -37,6 +37,7 @@ Python 3.11+ and uv are required. Place the extracts in `data/raw/`:
 uv sync --locked
 uv run primal bronze ingest
 uv run primal bronze audit
+uv run primal silver build
 uv run pytest
 uv run ruff check .
 ```
@@ -49,6 +50,10 @@ Close/checkpoint the operational source database before ingestion. The pipeline
 reads sources without modifying them. Identical inputs are skipped on retry;
 changed extracts append complete snapshots. All five tables commit together.
 Schema mismatches or malformed inputs roll back the batch.
+
+`silver build` refuses to run unless the Bronze audit passes, then rebuilds every
+Silver table from the latest Bronze snapshot in one transaction. It commits only when
+all data-quality checks report zero violations; otherwise previous Silver tables remain.
 
 The audit prints JSON with counts, latest ingestion times, missing metadata and
 manifest reconciliation. It exits unsuccessfully on invalid metadata or mismatched
