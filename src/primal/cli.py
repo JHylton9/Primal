@@ -1,5 +1,3 @@
-"""Command line entry point: `primal <layer> <command>` (see `primal --help`)."""
-
 import argparse
 import json
 import sys

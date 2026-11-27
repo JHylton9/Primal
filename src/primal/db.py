@@ -1,4 +1,4 @@
-"""DuckDB helpers shared by every layer (naming rules, identifier quoting, introspection)."""
+"""DuckDB helpers shared by every layer"""
 
 import re
 
