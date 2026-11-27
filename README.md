@@ -4,12 +4,30 @@ Jaydon Hylton - 2210144
 Javaiane Robinson - 2304749
 Chadwick Cox - 1800729
 
-Primal implements the JCF medallion pipeline's first phase: faithful raw ingestion
-into DuckDB Bronze tables with lineage metadata and automated verification.
+Primal is the JCF medallion pipeline: raw Bronze landing with lineage metadata,
+Silver cleansing and SCD Type 2 history, Gold star-schema analytics, and an
+interactive UI, all on DuckDB.
+
+## Repository layout
+
+```text
+src/primal/
+  cli.py            `primal <layer> <command>` entry point
+  config.py         default group, data paths
+  db.py             shared helpers: schema naming rules, identifier quoting
+  bronze/           Phase 1 - sources.py (contract), ingest.py, audit.py
+  silver/           Phase 2 - cleansing, JSON unnesting, CDC + SCD Type 2
+  gold/             Phase 3 - star schema and window analytics
+tests/<layer>/      unit tests per layer (synthetic fixtures only)
+docs/
+  group01_schema_docs.md   data dictionary across all layers
+  phase1/                  Bronze methodology and verification
+data/raw/           supplied extracts (git-ignored; copy in locally)
+```
 
 ## Setup and use
 
-Python 3.11+ and uv are required. Plac extracts in `data/raw/`:
+Python 3.11+ and uv are required. Place the extracts in `data/raw/`:
 
 - `jcf_traffic_fines.csv`
 - `jcf_division_crime_stats.json`
@@ -17,14 +35,15 @@ Python 3.11+ and uv are required. Plac extracts in `data/raw/`:
 
 ```powershell
 uv sync --locked
-uv run python main.py ingest
-uv run python main.py audit
-uv run python -m unittest discover -s tests -v
+uv run primal bronze ingest
+uv run primal bronze audit
+uv run pytest
+uv run ruff check .
 ```
 
 The group defaults to `group01`; the database is `data/group01_jcf.duckdb` and the
-schema is `group01_bronze`. Both commands accept `--database` and `--group`.
-Ingestion also accepts `--raw-dir` and `--source-schema` (default `main`).
+schema is `group01_bronze`. Every command accepts `--database` and `--group`.
+`bronze ingest` also accepts `--raw-dir` and `--source-schema` (default `main`).
 
 Close/checkpoint the operational source database before ingestion. The pipeline
 reads sources without modifying them. Identical inputs are skipped on retry;

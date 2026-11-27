@@ -2,7 +2,7 @@
 
 ## Scope
 
-Phase 1 implements the project brief's Bronze raw landing and audit staging.
+Phase 1 (`src/primal/bronze/`) implements the project brief's Bronze raw landing and audit staging.
 The implementation uses Python and SQL with DuckDB for batch ingestion of the
 three supplied extracts. Silver cleansing, JSON unnesting, CDC application,
 SCD Type 2, Gold analytics and the interactive UI belong to subsequent phases.

@@ -3,28 +3,20 @@
 import csv
 import hashlib
 import json
-import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import duckdb
 
-CSV_FILE = "jcf_traffic_fines.csv"
-JSON_FILE = "jcf_division_crime_stats.json"
-DB_FILE = "jcf_persons_operational.duckdb"
-PERSON_TABLES = ("raw_wanted_persons", "raw_missing_persons", "cdc_person_status_events")
-TABLES = ("b_traffic_fines", "b_division_crime_stats", *(f"b_{t}" for t in PERSON_TABLES))
-AUDIT_COLUMNS = {"ingested_at", "source_filename"}
-
-
-def quote(identifier):
-    return '"' + identifier.replace('"', '""') + '"'
-
-
-def schema_name(group):
-    if not re.fullmatch(r"group[0-9]{2,}", group):
-        raise ValueError("Group identifier must be 'group' followed by at least two digits.")
-    return f"{group}_bronze"
+from primal.bronze.sources import (
+    AUDIT_COLUMNS,
+    CSV_FILE,
+    DB_FILE,
+    JSON_FILE,
+    MANIFEST_TABLE,
+    PERSON_TABLES,
+)
+from primal.db import columns, layer_schema, quote
 
 
 def digest(path):
@@ -34,10 +26,6 @@ def digest(path):
 
 def reject_json_constant(value):
     raise ValueError(f"Invalid JSON constant: {value}")
-
-
-def columns(connection, table):
-    return [(r[0], r[1]) for r in connection.execute(f"DESCRIBE {table}").fetchall()]
 
 
 def validate_columns(names):
@@ -94,7 +82,7 @@ def append_table(connection, schema, name, source_query, timestamp, filename):
 
 
 def ingest(raw_dir, database, group, source_schema="main"):
-    schema = schema_name(group)
+    schema = layer_schema(group, "bronze")
     raw_dir, database = Path(raw_dir).resolve(), Path(database).resolve()
     files = [raw_dir / name for name in (CSV_FILE, JSON_FILE, DB_FILE)]
     for path in files:
@@ -106,8 +94,8 @@ def ingest(raw_dir, database, group, source_schema="main"):
         raise ValueError("Close/checkpoint the operational database before ingesting its snapshot.")
     hashes = {path.name: digest(path) for path in files}
     database.parent.mkdir(parents=True, exist_ok=True)
-    manifest = f"{quote(schema)}.b_ingestion_manifest"
-    timestamp = datetime.now(timezone.utc).replace(tzinfo=None)
+    manifest = f"{quote(schema)}.{MANIFEST_TABLE}"
+    timestamp = datetime.now(UTC).replace(tzinfo=None)
     try:
         with duckdb.connect(str(database)) as connection:
             # ATTACH does not accept a prepared parameter; escape the SQL literal.
@@ -157,30 +145,3 @@ def ingest(raw_dir, database, group, source_schema="main"):
     except (duckdb.Error, csv.Error, UnicodeError) as exc:
         raise ValueError(f"Bronze ingestion failed: {exc}") from exc
     return {"schema": schema, "database": str(database), "ingested_at_utc": timestamp, "tables": results}
-
-
-def audit(database, group):
-    schema = schema_name(group)
-    if not Path(database).is_file():
-        raise ValueError(f"Database not found: {database}")
-    checks = []
-    try:
-        with duckdb.connect(str(database), read_only=True) as connection:
-            for name in TABLES:
-                table = f"{quote(schema)}.{quote(name)}"
-                metadata = dict(columns(connection, table))
-                if metadata.get("ingested_at") != "TIMESTAMP" or metadata.get("source_filename") != "VARCHAR":
-                    raise ValueError(f"Invalid audit columns: {name}")
-                row = connection.execute(f"""SELECT COUNT(*), MAX(ingested_at),
-                    COUNT(*) FILTER (WHERE ingested_at IS NULL OR source_filename IS NULL
-                                     OR source_filename = '') FROM {table}""").fetchone()
-                expected = connection.execute(
-                    f"SELECT coalesce(sum(row_count),0) FROM {quote(schema)}.b_ingestion_manifest WHERE table_name=?",
-                    [name],
-                ).fetchone()[0]
-                checks.append({"table_name": name, "row_count": row[0], "latest_ingest": row[1],
-                               "missing_metadata": row[2], "manifest_rows": expected,
-                               "passed": row[2] == 0 and row[0] == expected})
-    except duckdb.Error as exc:
-        raise ValueError(f"Bronze audit failed: {exc}") from exc
-    return {"schema": schema, "passed": all(c["passed"] for c in checks), "tables": checks}

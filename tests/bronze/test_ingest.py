@@ -9,7 +9,7 @@ from pathlib import Path
 
 import duckdb
 
-from bronze import CSV_FILE, DB_FILE, JSON_FILE, PERSON_TABLES, audit, digest, ingest
+from primal.bronze import CSV_FILE, DB_FILE, JSON_FILE, PERSON_TABLES, audit, digest, ingest
 
 
 class BronzeTest(unittest.TestCase):
@@ -105,16 +105,15 @@ class BronzeTest(unittest.TestCase):
         self.assertEqual([t['row_count'] for t in result['tables']], [0, 1, 0, 0, 0])
 
     def test_cli_ingest_audit_and_failure_exit(self):
-        command = [sys.executable, 'main.py', 'ingest', '--group', 'group99',
+        command = [sys.executable, '-m', 'primal', 'bronze', 'ingest', '--group', 'group99',
                    '--database', str(self.db), '--raw-dir', str(self.raw)]
         result = subprocess.run(command, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(json.loads(result.stdout)['tables']), 5)
-        command[2] = 'audit'
-        result = subprocess.run(command, capture_output=True, text=True)
+        audit_command = command[:4] + ['audit', '--group', 'group99', '--database', str(self.db)]
+        result = subprocess.run(audit_command, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(json.loads(result.stdout)['passed'])
-        command[2] = 'ingest'
         (self.raw / JSON_FILE).unlink()
         result = subprocess.run(command, capture_output=True, text=True)
         self.assertEqual(result.returncode, 1)

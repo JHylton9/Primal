@@ -5,3 +5,7 @@ data/
 reports/
 *.duckdb
 *.duckdb.wal
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+.trash-restructure/
