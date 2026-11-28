@@ -3,7 +3,7 @@ import json
 import sys
 from pathlib import Path
 
-from primal import bronze, silver
+from primal import bronze, silver, gold
 from primal.config import DEFAULT_GROUP, DEFAULT_RAW_DIR, default_database
 
 
@@ -24,6 +24,22 @@ def build_parser():
     silver_parser = layers.add_parser("silver", help="Phase 2: cleansing, unnesting, CDC/SCD2")
     silver_cmds = silver_parser.add_subparsers(dest="command", required=True)
     silver_cmds.add_parser("build", parents=[common], help="Rebuild all Silver tables from Bronze")
+    
+    gold_parser = layers.add_parser(
+        "gold",
+        help = "Phase 3: Star Schema & Analytics"
+    )
+    gold_cmds = gold_parser.add_subparsers(dest="command", required=True)
+    gold_cmds.add_parser(
+        "build",
+        parents=[common],
+        help="Build Gold dimensions and fact tables from Silver",
+    )
+    gold_cmds.add_parser(
+        "analytics",
+        parents=[common],
+        help="Run crime, fine, and person-resolution analytics",
+    )
     return parser
 
 
@@ -36,8 +52,13 @@ def main(argv=None):
             result = bronze.ingest(args.raw_dir, database, args.group, args.source_schema)
         elif (args.layer, args.command) == ("bronze", "audit"):
             result = bronze.audit(database, args.group)
-        else:
+        elif (args.layer, args.command) == ("silver", "build"):
             result = silver.build(database, args.group)
+        elif (args.layer, args.command) == ("gold", "build"):
+            result = gold.build(database, args.group)
+        else:
+            # So the only remaining registered command is "gold analytics".
+            result = gold.run_analytics(database, args.group)
     except (ValueError, OSError, RuntimeError) as exc:
         parser.exit(1, f"Error: {exc}\n")
     print(json.dumps(result, indent=2, default=str))
