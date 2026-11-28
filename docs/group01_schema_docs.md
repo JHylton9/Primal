@@ -77,3 +77,121 @@ Intervals are half-open (`valid_from <= t < valid_to`), so consecutive versions 
 boundary but never overlap. `previous_status = 'NONE'` on an `INSERT` means the person
 did not previously exist; it produces no history row.
 
+
+## Gold (`group01_gold`)
+
+Gold tables are rebuilt from the current Silver tables. Surrogate keys are assigned
+in sorted business-key order so they remain stable when rebuilding the same inputs.
+
+### Dimensions
+
+#### `dim_division` - one row per division
+
+| Column | Type | Source / rule |
+| --- | --- | --- |
+| `division_key` | `BIGINT` | Gold surrogate key, assigned in sorted division order |
+| `division` | `VARCHAR` | Distinct division from crime statistics or person history |
+
+#### `dim_crime_category` - one row per crime category
+
+| Column | Type | Source / rule |
+| --- | --- | --- |
+| `crime_category_key` | `BIGINT` | Gold surrogate key, assigned in sorted category order |
+| `crime_category` | `VARCHAR` | Distinct Silver crime category |
+
+#### `dim_offence` - one row per offence
+
+| Column | Type | Source / rule |
+| --- | --- | --- |
+| `offence_key` | `BIGINT` | Gold surrogate key |
+| `offence_code` | `INTEGER` | Silver offence code |
+| `description` | `VARCHAR` | Offence description |
+| `fine_amount_jmd` | `DECIMAL(14,2)` | Fine amount in Jamaican dollars |
+| `demerit_points` | `INTEGER` | Demerit points |
+| `is_mca` | `BOOLEAN` | Whether the offence is under the MCA |
+| `section_of_rta` | `VARCHAR` | Road Traffic Act section |
+
+#### `dim_person_status` - one row per record type and status combination
+
+| Column | Type | Source / rule |
+| --- | --- | --- |
+| `person_status_key` | `BIGINT` | Gold surrogate key |
+| `record_type` | `VARCHAR` | `WANTED` or `MISSING` |
+| `current_status` | `VARCHAR` | Status found in Silver person history |
+
+### Facts
+
+#### `fact_crime_category` - one row per division x year x crime category
+
+| Column | Type | Source / rule |
+| --- | --- | --- |
+| `division_key` | `BIGINT` | Foreign key to `dim_division` |
+| `crime_category_key` | `BIGINT` | Foreign key to `dim_crime_category` |
+| `division` | `VARCHAR` | Division label for convenient querying |
+| `year` | `INTEGER` | Crime statistics year |
+| `crime_category` | `VARCHAR` | Crime category label |
+| `incident_count` | `INTEGER` | Incident count for this division, year and category |
+
+#### `fact_divisional_crime` - one row per division x year
+
+| Column | Type | Source / rule |
+| --- | --- | --- |
+| `division_key` | `BIGINT` | Foreign key to `dim_division` |
+| `division` | `VARCHAR` | Division label |
+| `year` | `INTEGER` | Crime statistics year |
+| `<category>_<year>` | `BIGINT` | Dynamically generated measure for each Silver category and year, such as `murder_2026` |
+| `grand_total` | `INTEGER` | Reported division-year total from Silver |
+| `reported_pct_change` | `DECIMAL(7,2)` | Reported percentage change from Silver |
+
+The wide crime fact supports the prescribed `murder_2026` validation query.
+Detailed category analysis should use `fact_crime_category`.
+
+#### `fact_fine_tier` - one row per offence, ordered by fine tier
+
+| Column | Type | Source / rule |
+| --- | --- | --- |
+| `offence_key` | `BIGINT` | Foreign key to `dim_offence` |
+| `offence_code` | `INTEGER` | Offence code |
+| `description` | `VARCHAR` | Offence description |
+| `fine_amount_jmd` | `DECIMAL(14,2)` | Fine amount |
+| `demerit_points` | `INTEGER` | Demerit points |
+| `is_mca` | `BOOLEAN` | MCA indicator |
+| `section_of_rta` | `VARCHAR` | Road Traffic Act section |
+| `penalty_tier` | `BIGINT` | Row number ordered by fine amount, points and offence code |
+| `cumulative_fines_jmd` | `DECIMAL` | Running sum of fines through the current tier |
+| `three_offence_average_jmd` | `DOUBLE` | Average fine for the current and up to two preceding tiers |
+
+#### `fact_person_status_history` - one row per SCD Type 2 history version
+
+| Column | Type | Source / rule |
+| --- | --- | --- |
+| `person_key` | `VARCHAR` | Person identifier from Silver history |
+| `person_id` | `INTEGER` | Source person ID |
+| `record_type` | `VARCHAR` | `WANTED` or `MISSING` |
+| `person_name` | `VARCHAR` | Person name |
+| `person_name_key` | `VARCHAR` | Upper-case name for case-insensitive search |
+| `offence` | `VARCHAR` | Wanted-person offence, when applicable |
+| `gender` | `VARCHAR` | Missing-person gender, when applicable |
+| `age` | `BIGINT` | Missing-person age, when applicable |
+| `division_key` | `BIGINT` | Nullable foreign key to `dim_division` |
+| `division` | `VARCHAR` | Division label for this history version |
+| `person_status_key` | `BIGINT` | Nullable foreign key to `dim_person_status` |
+| `current_status` | `VARCHAR` | Status during this history version |
+| `valid_from`, `valid_to` | `TIMESTAMP` | Half-open validity interval; current row has `valid_to = NULL` |
+| `is_current` | `BOOLEAN` | True for the current version |
+| `version` | `BIGINT` | Version number for the person |
+| `change_type` | `VARCHAR` | `INITIAL_LOAD`, `INSERT` or `UPDATE` |
+| `change_event_id` | `BIGINT` | CDC event that opened the version; null for initial load |
+
+### Analytics definitions
+
+- **Crime rankings:** compare each division with its prior available year within
+  each crime category. Division share is the division's percentage of the total
+  for that year and category. Rankings use both `RANK()` and `DENSE_RANK()`.
+- **Fine trends:** offences are ordered by fine amount, demerit points and offence
+  code. Running totals use `ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`.
+  The three-offence moving average uses `ROWS BETWEEN 2 PRECEDING AND CURRENT ROW`.
+- **Resolution rates:** calculations use only current person-history rows, so each
+  person is counted once. `APPREHENDED` resolves a wanted case; `LOCATED_SAFE`
+  resolves a missing-person case. Apprehension percentage applies to wanted cases;
+  resolution percentage applies to both record types.
