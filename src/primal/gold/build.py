@@ -1,7 +1,7 @@
 """Building the Group 01 Gold star schema from the Silver layer."""
 
-from pathlib import Path
 import re
+from pathlib import Path
 
 import duckdb
 
@@ -103,23 +103,23 @@ def _build_dimensions(connection, silver_schema: str, gold_schema: str) -> None:
     dim_offence = _table(gold_schema, "dim_offence")
     dim_status = _table(gold_schema, "dim_person_status")
 
-    # So now here surrogate keys are assigned i nsort business-key order
+    # Surrogate keys are assigned in sorted business-key order.
     # Rebuilding the same Silver snapshot therefore produces the same keys.
     connection.execute(
         f"""
         CREATE OR REPLACE TABLE {dim_division} AS
         SELECT
-            row_number() OVER (ORDER BY division)::BIGINT AS division_key,
-            divison
+            (row_number() OVER (ORDER BY division))::BIGINT AS division_key,
+            division
         FROM (
             SELECT DISTINCT division
             FROM (
-            SELECT divison FROM {crime}
-            UNION
-            SELECT division FROM {people}
-            )
+                SELECT division FROM {crime}
+                UNION
+                SELECT division FROM {people}
+            ) AS sourced
             WHERE division IS NOT NULL
-        )
+        ) AS divisions
         ORDER BY division
         """
     )
@@ -128,13 +128,13 @@ def _build_dimensions(connection, silver_schema: str, gold_schema: str) -> None:
         f"""
         CREATE OR REPLACE TABLE {dim_category} AS
         SELECT
-            row_number() OVER (ORDER BY crime_category)::BIGINT AS crime_category_key,
+            (row_number() OVER (ORDER BY crime_category))::BIGINT AS crime_category_key,
             crime_category
         FROM (
             SELECT DISTINCT crime_category
             FROM {crime}
             WHERE crime_category IS NOT NULL
-        )
+        ) AS categories
         ORDER BY crime_category
         """
     )
@@ -154,34 +154,33 @@ def _build_dimensions(connection, silver_schema: str, gold_schema: str) -> None:
         """
     )
 
-    # Now here, the dimension keeps the person register type and staus together
-    # So executive can filter history by category and outcome.
+    # The dimension keeps the person register type and status together
+    # so executives can filter history by category and outcome.
     connection.execute(f"""
         CREATE OR REPLACE TABLE {dim_status} AS
         SELECT
-            row_number() OVER (ORDER BY record_type, current_status):: BIGINT AS
-            person_status_key,
+            (row_number() OVER (ORDER BY record_type, current_status))::BIGINT AS person_status_key,
             record_type,
             current_status
         FROM (
             SELECT DISTINCT record_type, current_status
             FROM {people}
             WHERE record_type IS NOT NULL AND current_status IS NOT NULL
-        )
+        ) AS statuses
         ORDER BY record_type, current_status
         """
     )
 
 
 def _build_crime_facts(connection, silver_schema: str, gold_schema: str) -> None:
-    # Create long-form category facts and a divison-year wide fact.
-    crime = _table(silver_schema, "s_divison_crime_stats")
+    # Create long-form category facts and a division-year wide fact.
+    crime = _table(silver_schema, "s_division_crime_stats")
     totals = _table(silver_schema, "s_division_crime_totals")
     dim_division = _table(gold_schema, "dim_division")
     dim_category = _table(gold_schema, "dim_crime_category")
 
     fact_long = _table(gold_schema, "fact_crime_category")
-    fact_wide = _table(gold_schema, "fact_divisonal_crime")
+    fact_wide = _table(gold_schema, "fact_divisional_crime")
 
     connection.execute(f"""
         CREATE OR REPLACE TABLE {fact_long} AS
@@ -198,8 +197,9 @@ def _build_crime_facts(connection, silver_schema: str, gold_schema: str) -> None
         ORDER BY s.division, s.year, s.crime_category
     """)
 
-    # Each available category/year pair pivot into a measure column.
-    # This should expose murder_2026 for the prescribed validation query while adapting to the new years and cateogories present in Silver.
+    # Each available category/year pair is pivoted into a measure column.
+    # murder_2026 is required for the validation query. A category_year measure is
+    # non-zero only on rows for that year, so filter year when reading one measure.
     measures = _crime_measure_columns(connection, silver_schema)
     select_measures = ",\n            ".join(
         "sum(CASE WHEN s.crime_category = "
@@ -233,7 +233,6 @@ def _build_crime_facts(connection, silver_schema: str, gold_schema: str) -> None
 
 def _build_fine_fact(connection, silver_schema: str, gold_schema: str) -> None:
     # Create one fine-schedule row per offence, ordered by penalty tier.
-    fines = _table(silver_schema, "s_traffic_fines")
     dim_offence = _table(gold_schema, "dim_offence")
     fact = _table(gold_schema, "fact_fine_tier")
 

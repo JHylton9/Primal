@@ -17,7 +17,7 @@
 - A second ingestion skipped all five tables and appended zero rows.
 - All five audit checks passed with counts matching the ingestion manifest.
 
-Run `uv run python main.py audit` to inspect the current local database. Raw person
+Run `uv run primal bronze audit` to inspect the current local database. Raw person
 records, local file paths and database binaries are excluded from this report and
 from version control. Automated tests use temporary synthetic fixtures and run with
-`uv run python -m unittest discover -s tests -v`.
+`uv run pytest`.

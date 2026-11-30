@@ -18,6 +18,7 @@ src/primal/
   bronze/           Phase 1 - sources.py (contract), ingest.py, audit.py
   silver/           Phase 2 - cleansing, JSON unnesting, CDC + SCD Type 2
   gold/             Phase 3 - star schema and window analytics
+group01_jcf_analytics_app.py  Phase 4 executive UI
 tests/<layer>/      unit tests per layer (synthetic fixtures only)
 docs/
   group01_schema_docs.md   data dictionary across all layers
@@ -39,6 +40,9 @@ uv sync --locked
 uv run primal bronze ingest
 uv run primal bronze audit
 uv run primal silver build
+uv run primal gold build
+uv run primal gold analytics
+uv run streamlit run group01_jcf_analytics_app.py
 uv run pytest
 uv run ruff check .
 ```
@@ -59,6 +63,16 @@ all data-quality checks report zero violations; otherwise previous Silver tables
 The audit prints JSON with counts, latest ingestion times, missing metadata and
 manifest reconciliation. It exits unsuccessfully on invalid metadata or mismatched
 counts. Raw records and generated databases/reports are excluded from Git.
+
+`gold build` rebuilds the star schema from the current Silver tables in one
+transaction. `gold analytics` prints division rankings, fine-tier windows, and
+resolution rates as JSON.
+
+`uv run primal ui` opens `group01_jcf_analytics_app.py` on the same warehouse.
+Bronze shows raw rows, counts, and audit timestamps. Silver filters SCD Type 2
+history by name or division and separates active records from expired ones. Gold
+shows ranking tables, fine trends, and executive KPI cards. The app only reads
+the database.
 
 ## Verified source counts
 

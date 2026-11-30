@@ -4,7 +4,10 @@ version = "0.1.0"
 description = "AAI4002: Jamaica Constabulary Force (JCF) Data Engineering Capstone"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = ["duckdb>=1.4,<2"]
+dependencies = [
+    "duckdb>=1.4,<2",
+    "streamlit>=1.41,<2",
+]
 
 [project.scripts]
 primal = "primal.cli:main"
@@ -22,6 +25,7 @@ dev = ["pytest>=8,<10", "ruff>=0.6,<1"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+pythonpath = ["."]
 
 [tool.ruff]
 line-length = 120

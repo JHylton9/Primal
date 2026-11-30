@@ -144,7 +144,9 @@ in sorted business-key order so they remain stable when rebuilding the same inpu
 | `reported_pct_change` | `DECIMAL(7,2)` | Reported percentage change from Silver |
 
 The wide crime fact supports the prescribed `murder_2026` validation query.
-Detailed category analysis should use `fact_crime_category`.
+A `<category>_<year>` measure is populated on the matching `year` row, so filter
+to that year when reading one measure. Detailed category analysis should use
+`fact_crime_category`.
 
 #### `fact_fine_tier` - one row per offence, ordered by fine tier
 
@@ -193,5 +195,5 @@ Detailed category analysis should use `fact_crime_category`.
   The three-offence moving average uses `ROWS BETWEEN 2 PRECEDING AND CURRENT ROW`.
 - **Resolution rates:** calculations use only current person-history rows, so each
   person is counted once. `APPREHENDED` resolves a wanted case; `LOCATED_SAFE`
-  resolves a missing-person case. Apprehension percentage applies to wanted cases;
-  resolution percentage applies to both record types.
+  resolves a missing-person case. Apprehension percentage is reported for wanted
+  cases only. Resolution percentage applies to both record types.

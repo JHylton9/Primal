@@ -1,9 +1,11 @@
 import argparse
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
-from primal import bronze, silver, gold
+from primal import bronze, gold, silver
 from primal.config import DEFAULT_GROUP, DEFAULT_RAW_DIR, default_database
 
 
@@ -40,13 +42,42 @@ def build_parser():
         parents=[common],
         help="Run crime, fine, and person-resolution analytics",
     )
+
+    layers.add_parser("ui", parents=[common], help="Phase 4: open the executive analytics app")
     return parser
+
+
+def analytics_app_path():
+    """The brief's group01_jcf_analytics_app.py, next to the project."""
+    for parent in Path(__file__).resolve().parents:
+        candidate = parent / "group01_jcf_analytics_app.py"
+        if candidate.is_file():
+            return candidate
+    raise ValueError(
+        "group01_jcf_analytics_app.py was not found. "
+        "Run: uv run streamlit run group01_jcf_analytics_app.py"
+    )
+
+
+def launch_ui(database, group):
+    """Open the Streamlit app against this group's warehouse."""
+    env = os.environ.copy()
+    env["PRIMAL_DATABASE"] = str(Path(database).resolve())
+    env["PRIMAL_GROUP"] = group
+    command = [sys.executable, "-m", "streamlit", "run", str(analytics_app_path())]
+    raise SystemExit(subprocess.call(command, env=env))
 
 
 def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
     database = args.database or default_database(args.group)
+    if args.layer == "ui":
+        try:
+            launch_ui(database, args.group)
+        except (ValueError, OSError) as exc:
+            parser.exit(1, f"Error: {exc}\n")
+        return
     try:
         if (args.layer, args.command) == ("bronze", "ingest"):
             result = bronze.ingest(args.raw_dir, database, args.group, args.source_schema)

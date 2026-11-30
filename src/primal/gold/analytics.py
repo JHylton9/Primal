@@ -6,13 +6,22 @@ import duckdb
 
 from primal.db import layer_schema, quote
 
-
 # These statuses represent a resolved case for each person category.
 # Keep this definition consistent with the group's documentation and UI labels.
 RESOLVED_STATUSES = {
     "WANTED": ("APPREHENDED",),
     "MISSING": ("LOCATED_SAFE",),
 }
+
+
+def _status_match(record_type, statuses):
+    """SQL predicate for one register and its resolved statuses."""
+    listed = ", ".join(repr(status) for status in statuses)
+    return f"(record_type = '{record_type}' AND upper(current_status) IN ({listed}))"
+
+
+APPREHENDED_SQL = _status_match("WANTED", RESOLVED_STATUSES["WANTED"])
+RESOLVED_SQL = " OR ".join(_status_match(kind, statuses) for kind, statuses in RESOLVED_STATUSES.items())
 
 
 def _table(schema: str, name: str) -> str:
@@ -24,7 +33,7 @@ def _query_rows(connection, sql: str) -> list[dict]:
     """Run a query and return its rows as dictionaries."""
     cursor = connection.execute(sql)
     column_names = [description[0] for description in cursor.description]
-    return [dict(zip(column_names, row)) for row in cursor.fetchall()]
+    return [dict(zip(column_names, row, strict=True)) for row in cursor.fetchall()]
 
 
 def crime_rankings(connection, gold_schema: str) -> list[dict]:
@@ -147,18 +156,8 @@ def resolution_metrics(connection, gold_schema: str) -> list[dict]:
                 coalesce(division, '(Unassigned)') AS division,
                 record_type,
                 upper(current_status) AS current_status,
-                CASE
-                    WHEN record_type = 'WANTED'
-                         AND upper(current_status) = 'APPREHENDED'
-                    THEN 1 ELSE 0
-                END AS is_apprehended,
-                CASE
-                    WHEN (record_type = 'WANTED'
-                          AND upper(current_status) = 'APPREHENDED')
-                      OR (record_type = 'MISSING'
-                          AND upper(current_status) = 'LOCATED_SAFE')
-                    THEN 1 ELSE 0
-                END AS is_resolved
+                CASE WHEN {APPREHENDED_SQL} THEN 1 ELSE 0 END AS is_apprehended,
+                CASE WHEN {RESOLVED_SQL} THEN 1 ELSE 0 END AS is_resolved
             FROM {fact}
             WHERE is_current
         ),
@@ -184,7 +183,7 @@ def resolution_metrics(connection, gold_schema: str) -> list[dict]:
             apprehended_people,
             resolved_people,
             CASE
-                WHEN total_people = 0 THEN NULL
+                WHEN record_type <> 'WANTED' OR total_people = 0 THEN NULL
                 ELSE round(apprehended_people * 100.0 / total_people, 2)
             END AS apprehension_pct,
             CASE
