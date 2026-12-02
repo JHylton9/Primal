@@ -271,9 +271,7 @@ def build(database, group):
                     raise ValueError("Gold quality checks failed: " + ", ".join(failures))
                 tables = []
                 for name in GOLD_TABLES:
-                    row_count = connection.execute(
-                        f"SELECT count(*) FROM {_table(gold, name)}"
-                    ).fetchone()
+                    row_count = connection.execute(f"SELECT count(*) FROM {_table(gold, name)}").fetchone()
                     if row_count is None:
                         raise RuntimeError(f"Gold row count query returned no result for {gold}.{name}.")
                     tables.append({"table": name, "rows": row_count[0]})

@@ -150,9 +150,7 @@ class StarSchemaTest(GoldTestCase):
         self.land(crime=crime)
         with self.assertRaisesRegex(ValueError, "murder_2026"):
             build(self.db, GROUP)
-        remaining = self.query(
-            "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'group99_gold'"
-        )
+        remaining = self.query("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'group99_gold'")
         self.assertEqual(remaining[0][0], 0)
 
     def test_missing_silver_fails_before_writing_gold(self):

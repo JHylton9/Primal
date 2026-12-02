@@ -29,8 +29,10 @@ class PersonHistoryTest(unittest.TestCase):
 
     def history(self, where="TRUE", columns=COLUMNS):
         with duckdb.connect(str(self.db), read_only=True) as c:
-            return c.execute(f"SELECT {columns} FROM group99_silver.s_person_history WHERE {where} "
-                             "ORDER BY record_type, person_id, valid_from").fetchall()
+            return c.execute(
+                f"SELECT {columns} FROM group99_silver.s_person_history WHERE {where} "
+                "ORDER BY record_type, person_id, valid_from"
+            ).fetchall()
 
     def test_brief_validation_query_shape(self):
         self.land()
@@ -38,12 +40,15 @@ class PersonHistoryTest(unittest.TestCase):
             rows = c.execute("""SELECT person_id, person_name, current_status, valid_from, valid_to, is_current
                 FROM group99_silver.s_person_history WHERE person_name IN ('DAVE EDWARDS', 'Tiana Williams')
                 ORDER BY person_id, valid_from ASC""").fetchall()
-        self.assertEqual(rows, [
-            (101, "DAVE EDWARDS", "WANTED", dt(2026, 1, 10), dt(2026, 3, 1, 9, 30), False),
-            (101, "DAVE EDWARDS", "APPREHENDED", dt(2026, 3, 1, 9, 30), None, True),
-            (201, "Tiana Williams", "MISSING", dt(2026, 2, 5), dt(2026, 3, 4, 11), False),
-            (201, "Tiana Williams", "LOCATED_SAFE", dt(2026, 3, 4, 11), None, True),
-        ])
+        self.assertEqual(
+            rows,
+            [
+                (101, "DAVE EDWARDS", "WANTED", dt(2026, 1, 10), dt(2026, 3, 1, 9, 30), False),
+                (101, "DAVE EDWARDS", "APPREHENDED", dt(2026, 3, 1, 9, 30), None, True),
+                (201, "Tiana Williams", "MISSING", dt(2026, 2, 5), dt(2026, 3, 4, 11), False),
+                (201, "Tiana Williams", "LOCATED_SAFE", dt(2026, 3, 4, 11), None, True),
+            ],
+        )
 
     def test_summary_counts_replays_and_noops(self):
         result = self.land()
@@ -54,23 +59,31 @@ class PersonHistoryTest(unittest.TestCase):
 
     def test_cdc_insert_creates_person_without_a_none_row(self):
         self.land()
-        self.assertEqual(self.history("person_id = 108", "current_status, division, valid_from, valid_to, change_type"), [
-            ("WANTED", "Kingston Central", dt(2026, 3, 5, 16, 45), dt(2026, 3, 6, 10), "INSERT"),
-            ("WANTED", "Kingston Western", dt(2026, 3, 6, 10), None, "UPDATE"),
-        ])
+        self.assertEqual(
+            self.history("person_id = 108", "current_status, division, valid_from, valid_to, change_type"),
+            [
+                ("WANTED", "Kingston Central", dt(2026, 3, 5, 16, 45), dt(2026, 3, 6, 10), "INSERT"),
+                ("WANTED", "Kingston Western", dt(2026, 3, 6, 10), None, "UPDATE"),
+            ],
+        )
 
     def test_noop_update_keeps_one_version_and_cleans_values(self):
         self.land()
-        self.assertEqual(self.history("person_id = 102", "person_name, person_name_key, current_status, version"),
-                         [("LEROY GRAY", "LEROY GRAY", "WANTED", 1)])
+        self.assertEqual(
+            self.history("person_id = 102", "person_name, person_name_key, current_status, version"),
+            [("LEROY GRAY", "LEROY GRAY", "WANTED", 1)],
+        )
 
     def test_same_id_in_both_registers_are_different_people(self):
         self.land()
-        self.assertEqual(self.history("person_id = 101", "person_key, person_name, gender, age, offence"), [
-            ("MISSING-101", "Kim Lee", "female", 30, None),
-            ("WANTED-101", "DAVE EDWARDS", None, None, "Murder"),
-            ("WANTED-101", "DAVE EDWARDS", None, None, "Murder"),
-        ])
+        self.assertEqual(
+            self.history("person_id = 101", "person_key, person_name, gender, age, offence"),
+            [
+                ("MISSING-101", "Kim Lee", "female", 30, None),
+                ("WANTED-101", "DAVE EDWARDS", None, None, "Murder"),
+                ("WANTED-101", "DAVE EDWARDS", None, None, "Murder"),
+            ],
+        )
 
     def test_events_apply_in_time_order_not_arrival_order(self):
         events = [
@@ -87,10 +100,10 @@ class PersonHistoryTest(unittest.TestCase):
         for key, start, end, current in rows:
             by_person.setdefault(key, []).append((start, end, current))
         for versions in by_person.values():
-            self.assertEqual(sum(v[2] for v in versions), 1)               # exactly one current
-            self.assertIsNone(versions[-1][1])                              # current is open-ended
+            self.assertEqual(sum(v[2] for v in versions), 1)  # exactly one current
+            self.assertIsNone(versions[-1][1])  # current is open-ended
             for (_, end, _), (start, _, _) in zip(versions, versions[1:], strict=False):
-                self.assertEqual(end, start)                                # contiguous, no overlap
+                self.assertEqual(end, start)  # contiguous, no overlap
 
     def test_previous_status_mismatch_fails(self):
         bad = [(9, 201, "MISSING", "Tiana Williams", "14", "X", "WANTED", "LOCATED_SAFE", "UPDATE", "2026-03-04 11:00")]

@@ -23,8 +23,19 @@ class ValidateTest(unittest.TestCase):
         write_raw(self.raw)
 
     def run_pipeline(self):
-        main(["run", "--group", GROUP, "--database", str(self.db), "--raw-dir", str(self.raw),
-              "--output", str(self.report)])
+        main(
+            [
+                "run",
+                "--group",
+                GROUP,
+                "--database",
+                str(self.db),
+                "--raw-dir",
+                str(self.raw),
+                "--output",
+                str(self.report),
+            ]
+        )
 
     def test_run_builds_every_layer_and_passes_validation(self):
         self.run_pipeline()
@@ -47,8 +58,18 @@ class ValidateTest(unittest.TestCase):
 
     def test_cli_exit_code_reflects_validation(self):
         self.run_pipeline()
-        command = [sys.executable, "-m", "primal", "validate", "--group", GROUP, "--database", str(self.db),
-                   "--output", str(self.report)]
+        command = [
+            sys.executable,
+            "-m",
+            "primal",
+            "validate",
+            "--group",
+            GROUP,
+            "--database",
+            str(self.db),
+            "--output",
+            str(self.report),
+        ]
         result = subprocess.run(command, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(json.loads(result.stdout)["passed"])

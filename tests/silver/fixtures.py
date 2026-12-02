@@ -27,17 +27,20 @@ def division(name, y1, y2, pct):
 
 
 CRIME_DOC = [
-    division(" Kingston  Central ", (10, 10, 4), (5, 10, 9), "-25.0%"),   # 20 -> 15
-    division("St. Ann", (4, 4, 1), (6, 6, 0), "+50.0%"),                  # 8 -> 12
+    division(" Kingston  Central ", (10, 10, 4), (5, 10, 9), "-25.0%"),  # 20 -> 15
+    division("St. Ann", (4, 4, 1), (6, 6, 0), "+50.0%"),  # 8 -> 12
 ]
 
 
 WANTED_SCHEMA = "person_id INTEGER, name VARCHAR, offence VARCHAR, division VARCHAR, date_listed DATE, status VARCHAR"
-MISSING_SCHEMA = ("person_id INTEGER, name VARCHAR, gender VARCHAR, age INTEGER, division VARCHAR, "
-                  "date_reported DATE, status VARCHAR")
-EVENTS_SCHEMA = ("event_id INTEGER, person_id INTEGER, record_type VARCHAR, name VARCHAR, offence_or_age VARCHAR, "
-                 "division VARCHAR, previous_status VARCHAR, new_status VARCHAR, event_type VARCHAR, "
-                 "event_timestamp TIMESTAMP")
+MISSING_SCHEMA = (
+    "person_id INTEGER, name VARCHAR, gender VARCHAR, age INTEGER, division VARCHAR, date_reported DATE, status VARCHAR"
+)
+EVENTS_SCHEMA = (
+    "event_id INTEGER, person_id INTEGER, record_type VARCHAR, name VARCHAR, offence_or_age VARCHAR, "
+    "division VARCHAR, previous_status VARCHAR, new_status VARCHAR, event_type VARCHAR, "
+    "event_timestamp TIMESTAMP"
+)
 
 WANTED = [
     (101, "DAVE EDWARDS", "Murder", "St. James", "2026-01-10", "WANTED"),
@@ -50,8 +53,18 @@ MISSING = [
 ]
 EVENTS = [
     # Arrival order deliberately differs from time order.
-    (3, 201, "MISSING", "Tiana Williams", "14", "St. Andrew Central", "MISSING", "LOCATED_SAFE", "UPDATE",
-     "2026-03-04 11:00"),
+    (
+        3,
+        201,
+        "MISSING",
+        "Tiana Williams",
+        "14",
+        "St. Andrew Central",
+        "MISSING",
+        "LOCATED_SAFE",
+        "UPDATE",
+        "2026-03-04 11:00",
+    ),
     (1, 101, "WANTED", "DAVE EDWARDS", "Murder", "St. James", "WANTED", "APPREHENDED", "UPDATE", "2026-03-01 09:30"),
     (1, 101, "WANTED", "DAVE EDWARDS", "Murder", "St. James", "WANTED", "APPREHENDED", "UPDATE", "2026-03-01 09:30"),
     # New person via CDC, then a division transfer with no status change (still a new version).
@@ -66,9 +79,11 @@ def write_persons(path, wanted=WANTED, missing=MISSING, events=EVENTS):
     if path.exists():
         path.unlink()
     with duckdb.connect(str(path)) as c:
-        for table, schema, rows in (("raw_wanted_persons", WANTED_SCHEMA, wanted),
-                                    ("raw_missing_persons", MISSING_SCHEMA, missing),
-                                    ("cdc_person_status_events", EVENTS_SCHEMA, events)):
+        for table, schema, rows in (
+            ("raw_wanted_persons", WANTED_SCHEMA, wanted),
+            ("raw_missing_persons", MISSING_SCHEMA, missing),
+            ("cdc_person_status_events", EVENTS_SCHEMA, events),
+        ):
             c.execute(f"CREATE TABLE {table} ({schema})")
             if rows:
                 c.executemany(f"INSERT INTO {table} VALUES ({', '.join('?' * len(rows[0]))})", rows)

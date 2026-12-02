@@ -23,9 +23,7 @@ KNOWN_KEYS = ("division", "pct_change_total")
 
 def build(connection, bronze, silver):
     src = latest_snapshot(connection, bronze, SOURCE)
-    not_array = connection.execute(
-        f"SELECT count(*) FROM {src} WHERE json_type(raw_document) <> 'ARRAY'"
-    ).fetchone()[0]
+    not_array = connection.execute(f"SELECT count(*) FROM {src} WHERE json_type(raw_document) <> 'ARRAY'").fetchone()[0]
     if not_array:
         raise ValueError(f"{SOURCE}: expected a top-level JSON array of divisions.")
 
@@ -72,31 +70,34 @@ def build(connection, bronze, silver):
 
     excluded = ", ".join(repr(c) for c in EXCLUDED_FROM_TOTAL)
     known = ", ".join(repr(k) for k in KNOWN_KEYS)
-    checks = run_checks(connection, {
-        "unexpected_json_keys": f"""SELECT count(*) FROM (SELECT unnest(json_keys(d)) AS k FROM _crime_divisions)
+    checks = run_checks(
+        connection,
+        {
+            "unexpected_json_keys": f"""SELECT count(*) FROM (SELECT unnest(json_keys(d)) AS k FROM _crime_divisions)
             WHERE k NOT IN ({known}) AND NOT regexp_matches(k, '{YEAR_KEY}')""",
-        "missing_division_name": "SELECT count(*) FROM _crime_divisions WHERE division IS NULL",
-        "duplicate_divisions": "SELECT count(*) - count(DISTINCT division) FROM _crime_divisions",
-        "unparseable_counts": """SELECT count(*) FROM _crime_long
+            "missing_division_name": "SELECT count(*) FROM _crime_divisions WHERE division IS NULL",
+            "duplicate_divisions": "SELECT count(*) - count(DISTINCT division) FROM _crime_divisions",
+            "unparseable_counts": """SELECT count(*) FROM _crime_long
             WHERE raw_count IS NULL OR parse_int(raw_count) IS NULL OR parse_int(raw_count) < 0""",
-        "incomplete_category_sets": f"""SELECT count(*) FROM (
+            "incomplete_category_sets": f"""SELECT count(*) FROM (
             SELECT division, year, count(*) AS n FROM {stats} GROUP BY ALL)
             WHERE n <> (SELECT count(DISTINCT crime_category) FROM {stats})""",
-        "missing_grand_total": f"""SELECT count(*) FROM (SELECT DISTINCT division, year FROM {stats}) s
+            "missing_grand_total": f"""SELECT count(*) FROM (SELECT DISTINCT division, year FROM {stats}) s
             ANTI JOIN {totals} t USING (division, year)""",
-        "grand_total_mismatch": f"""SELECT count(*) FROM {totals} t JOIN (
+            "grand_total_mismatch": f"""SELECT count(*) FROM {totals} t JOIN (
               SELECT division, year, sum(incident_count) AS summed FROM {stats}
               WHERE crime_category NOT IN ({excluded}) GROUP BY ALL) s USING (division, year)
             WHERE t.grand_total <> s.summed""",
-        "unparseable_pct_change": """SELECT count(*) FROM _crime_divisions
+            "unparseable_pct_change": """SELECT count(*) FROM _crime_divisions
             WHERE clean_text(raw_pct) IS NOT NULL AND parse_pct(raw_pct) IS NULL""",
-        "pct_change_mismatch": f"""SELECT count(*) FROM (
+            "pct_change_mismatch": f"""SELECT count(*) FROM (
               SELECT reported_pct_change AS reported,
                      round((grand_total - lag(grand_total) OVER w) * 100.0 / lag(grand_total) OVER w, 1) AS computed
               FROM {totals} WINDOW w AS (PARTITION BY division ORDER BY year))
             WHERE reported IS NOT NULL AND computed IS NOT NULL
               AND abs(reported - computed) > 0.05  -- source rounds to 1 dp""",
-    })
+        },
+    )
     connection.execute("DROP TABLE _crime_long")
     connection.execute("DROP TABLE _crime_divisions")
     count = lambda t: connection.execute(f"SELECT count(*) FROM {t}").fetchone()[0]  # noqa: E731

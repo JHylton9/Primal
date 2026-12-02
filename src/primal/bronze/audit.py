@@ -27,9 +27,16 @@ def audit(database, group):
                     f"SELECT coalesce(sum(row_count),0) FROM {quote(schema)}.{MANIFEST_TABLE} WHERE table_name=?",
                     [name],
                 ).fetchone()[0]
-                checks.append({"table_name": name, "row_count": row[0], "latest_ingest": row[1],
-                               "missing_metadata": row[2], "manifest_rows": expected,
-                               "passed": row[2] == 0 and row[0] == expected})
+                checks.append(
+                    {
+                        "table_name": name,
+                        "row_count": row[0],
+                        "latest_ingest": row[1],
+                        "missing_metadata": row[2],
+                        "manifest_rows": expected,
+                        "passed": row[2] == 0 and row[0] == expected,
+                    }
+                )
     except duckdb.Error as exc:
         raise ValueError(f"Bronze audit failed: {exc}") from exc
     return {"schema": schema, "passed": all(c["passed"] for c in checks), "tables": checks}

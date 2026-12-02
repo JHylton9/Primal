@@ -44,23 +44,30 @@ def build(connection, bronze, silver):
         for header, macro in COLUMNS.values()
         if macro != "clean_text"
     )
-    checks = run_checks(connection, {
-        "unparseable_values": f"SELECT count(*) FROM {src} WHERE {unparseable}",
-        "missing_offence_code": f"SELECT count(*) FROM {target} WHERE offence_code IS NULL",
-        "conflicting_duplicate_codes": f"SELECT count(*) - count(DISTINCT offence_code) FROM {target}",
-        "negative_amounts_or_points": f"SELECT count(*) FROM {target} WHERE fine_amount_jmd < 0 OR demerit_points < 0",
-        "missing_fine_amount": f"SELECT count(*) FROM {target} WHERE fine_amount_jmd IS NULL",
-    })
+    checks = run_checks(
+        connection,
+        {
+            "unparseable_values": f"SELECT count(*) FROM {src} WHERE {unparseable}",
+            "missing_offence_code": f"SELECT count(*) FROM {target} WHERE offence_code IS NULL",
+            "conflicting_duplicate_codes": f"SELECT count(*) - count(DISTINCT offence_code) FROM {target}",
+            "negative_amounts_or_points": (
+                f"SELECT count(*) FROM {target} WHERE fine_amount_jmd < 0 OR demerit_points < 0"
+            ),
+            "missing_fine_amount": f"SELECT count(*) FROM {target} WHERE fine_amount_jmd IS NULL",
+        },
+    )
     source_rows = connection.execute(f"SELECT count(*) FROM {src}").fetchone()[0]
     phantom = connection.execute(
         f"SELECT count(*) FROM {src} WHERE "
         + " AND ".join(f"clean_text({raw[h]}) IS NULL" for h, _ in COLUMNS.values())
     ).fetchone()[0]
     rows = connection.execute(f"SELECT count(*) FROM {target}").fetchone()[0]
-    return [{
-        "table": TABLE,
-        "source_rows": source_rows,
-        "rows": rows,
-        "dropped": {"phantom_rows": phantom, "exact_duplicates": source_rows - phantom - rows},
-        "checks": checks,
-    }]
+    return [
+        {
+            "table": TABLE,
+            "source_rows": source_rows,
+            "rows": rows,
+            "dropped": {"phantom_rows": phantom, "exact_duplicates": source_rows - phantom - rows},
+            "checks": checks,
+        }
+    ]

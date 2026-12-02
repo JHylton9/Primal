@@ -133,8 +133,10 @@ def ingest(raw_dir, database, group, source_schema="main"):
                         source = table.removeprefix("b_")
                         query = f"SELECT * FROM operational.{quote(source_schema)}.{quote(source)}"
                     count = append_table(connection, schema, table, query, timestamp, filename)
-                    connection.execute(f"INSERT INTO {manifest} VALUES (?, ?, ?, ?, ?)",
-                                       [filename, hashes[filename], table, count, timestamp])
+                    connection.execute(
+                        f"INSERT INTO {manifest} VALUES (?, ?, ?, ?, ?)",
+                        [filename, hashes[filename], table, count, timestamp],
+                    )
                     results.append({"table": table, "status": "loaded", "rows_appended": count})
                 if hashes != {p.name: digest(p) for p in files}:
                     raise ValueError("Source changed during ingestion; retry with closed, stable extracts.")

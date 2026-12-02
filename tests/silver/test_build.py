@@ -41,12 +41,18 @@ class TrafficFinesTest(SilverTestCase):
         self.assertEqual(result["source_rows"], 5)
         self.assertEqual(result["dropped"], {"phantom_rows": 2, "exact_duplicates": 1})
         rows = self.query("SELECT * EXCLUDE (source_filename, ingested_at) FROM group99_silver.s_traffic_fines")
-        self.assertEqual(rows, [
-            (1, "Speeding In Zone", Decimal("1000.00"), 2, True, "Section 55(3)"),
-            (7, "Careless Driving", Decimal("25000.00"), 10, False, "Section 59(1)"),
-        ])
-        types = dict(self.query("SELECT column_name, data_type FROM information_schema.columns "
-                                "WHERE table_name = 's_traffic_fines'"))
+        self.assertEqual(
+            rows,
+            [
+                (1, "Speeding In Zone", Decimal("1000.00"), 2, True, "Section 55(3)"),
+                (7, "Careless Driving", Decimal("25000.00"), 10, False, "Section 59(1)"),
+            ],
+        )
+        types = dict(
+            self.query(
+                "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 's_traffic_fines'"
+            )
+        )
         self.assertEqual(types["fine_amount_jmd"], "DECIMAL(14,2)")
         self.assertEqual(types["is_mca"], "BOOLEAN")
 
@@ -93,9 +99,13 @@ class CrimeStatsTest(SilverTestCase):
             self.query("SELECT DISTINCT division FROM group99_silver.s_division_crime_stats ORDER BY 1"),
             [("Kingston Central",), ("St. Ann",)],
         )
-        self.assertEqual(self.query(
-            "SELECT year, grand_total, reported_pct_change FROM group99_silver.s_division_crime_totals "
-            "WHERE division = 'St. Ann' ORDER BY year"), [(2025, 8, None), (2026, 12, Decimal("50.00"))])
+        self.assertEqual(
+            self.query(
+                "SELECT year, grand_total, reported_pct_change FROM group99_silver.s_division_crime_totals "
+                "WHERE division = 'St. Ann' ORDER BY year"
+            ),
+            [(2025, 8, None), (2026, 12, Decimal("50.00"))],
+        )
 
     def test_grand_total_rule_is_enforced(self):
         doc = copy.deepcopy(CRIME_DOC)
