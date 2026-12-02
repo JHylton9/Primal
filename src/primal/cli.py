@@ -1,3 +1,5 @@
+"""Command line entry point: `primal <command>` (see `primal --help`)."""
+
 import argparse
 import json
 import os

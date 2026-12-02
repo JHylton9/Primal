@@ -3,6 +3,6 @@
 from primal.gold.analytics import run_analytics
 from primal.gold.build import build
 
-# So these are the supposrted entry point for building and querying Gold.
+# The supported entry points for building and querying Gold.
 
 __all__ = ["build", "run_analytics"]

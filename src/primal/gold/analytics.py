@@ -129,9 +129,9 @@ def fine_trends(connection, gold_schema: str) -> list[dict]:
 def resolution_metrics(connection, gold_schema: str) -> list[dict]:
     """Calculate current apprehension and resolution rates by division/category.
 
-    The base contains one current SCD Type 2 row per person. A wanted case is
-    apprehended when its status is APPREHENDED. A missing-person case is
-    resolved when its status is LOCATED_SAFE. Window totals calculate the
+    The base contains one current SCD Type 2 row per person. Whether a status
+    resolves a case comes from dim_person_status.is_resolved (APPREHENDED for
+    wanted persons, LOCATED_SAFE for missing persons). Window totals calculate the
     division/category denominators and numerators before returning one summary
     row per division and record type.
     """
