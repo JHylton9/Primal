@@ -12,18 +12,22 @@ interactive UI, all on DuckDB.
 
 ```text
 src/primal/
-  cli.py            `primal <layer> <command>` entry point
+  cli.py            `primal <command>` entry point (`primal --help`)
   config.py         default group, data paths
   db.py             shared helpers: schema naming rules, identifier quoting
   bronze/           Phase 1 - sources.py (contract), ingest.py, audit.py
   silver/           Phase 2 - cleansing, JSON unnesting, CDC + SCD Type 2
   gold/             Phase 3 - star schema and window analytics
+  validate.py       the brief's validation Suites A-C, with automatic checks
 group01_jcf_analytics_app.py  Phase 4 executive UI
 tests/<layer>/      unit tests per layer (synthetic fixtures only)
 docs/
   group01_schema_docs.md   data dictionary across all layers
   phase1/                  Bronze methodology and verification
   phase2/                  Silver methodology and results
+  phase3/, phase4/         Gold and UI methodology
+  validation/              output of `primal validate` (Suites A-C)
+  group01_contribution_report.md
 data/raw/           supplied extracts (git-ignored; copy in locally)
 ```
 
@@ -37,11 +41,13 @@ Python 3.11+ and uv are required. Place the extracts in `data/raw/`:
 
 ```powershell
 uv sync --locked
+uv run primal run                 # Bronze -> Silver -> Gold -> validate, in one go
 uv run primal bronze ingest
 uv run primal bronze audit
 uv run primal silver build
 uv run primal gold build
 uv run primal gold analytics
+uv run primal validate            # writes docs/validation/group01_validation_results.md
 uv run streamlit run group01_jcf_analytics_app.py
 uv run pytest
 uv run ruff check .
