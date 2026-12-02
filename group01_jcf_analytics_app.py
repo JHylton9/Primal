@@ -340,17 +340,20 @@ def render_gold(database, group):
     fines = [
         {
             "penalty_tier": int(row["penalty_tier"]),
+            "fine_amount_jmd": float(row["fine_amount_jmd"]),
             "cumulative_fines_jmd": float(row["cumulative_fines_jmd"]),
             "three_offence_average_jmd": float(row["three_offence_average_jmd"]),
         }
         for row in snapshot["fine_trends"]
     ]
     if fines:
-        st.line_chart(
-            fines,
-            x="penalty_tier",
-            y=["cumulative_fines_jmd", "three_offence_average_jmd"],
-        )
+        # Separate charts: the running total grows to hundreds of thousands, which would
+        # flatten the per-offence lines if they shared one axis.
+        running, moving = st.columns(2)
+        running.caption("Running total of fines (J$)")
+        running.area_chart(fines, x="penalty_tier", y="cumulative_fines_jmd")
+        moving.caption("Fine per offence vs 3-offence moving average (J$)")
+        moving.line_chart(fines, x="penalty_tier", y=["fine_amount_jmd", "three_offence_average_jmd"])
     st.dataframe(snapshot["fine_trends"], width="stretch", hide_index=True)
 
     st.markdown("**Apprehension and resolution**")

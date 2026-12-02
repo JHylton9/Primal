@@ -6,23 +6,6 @@ import duckdb
 
 from primal.db import layer_schema, quote
 
-# These statuses represent a resolved case for each person category.
-# Keep this definition consistent with the group's documentation and UI labels.
-RESOLVED_STATUSES = {
-    "WANTED": ("APPREHENDED",),
-    "MISSING": ("LOCATED_SAFE",),
-}
-
-
-def _status_match(record_type, statuses):
-    """SQL predicate for one register and its resolved statuses."""
-    listed = ", ".join(repr(status) for status in statuses)
-    return f"(record_type = '{record_type}' AND upper(current_status) IN ({listed}))"
-
-
-APPREHENDED_SQL = _status_match("WANTED", RESOLVED_STATUSES["WANTED"])
-RESOLVED_SQL = " OR ".join(_status_match(kind, statuses) for kind, statuses in RESOLVED_STATUSES.items())
-
 
 def _table(schema: str, name: str) -> str:
     """Return a safely quoted schema-qualified table name."""
@@ -44,17 +27,21 @@ def crime_rankings(connection, gold_schema: str) -> list[dict]:
     national total for the same year and category.
     """
     fact = _table(gold_schema, "fact_crime_category")
+    divisions = _table(gold_schema, "dim_division")
+    categories = _table(gold_schema, "dim_crime_category")
 
     return _query_rows(
         connection,
         f"""
         WITH annual AS (
             SELECT
-                division,
-                year,
-                crime_category,
-                incident_count
-            FROM {fact}
+                d.division,
+                f.year,
+                c.crime_category,
+                f.incident_count
+            FROM {fact} AS f
+            JOIN {divisions} AS d USING (division_key)
+            JOIN {categories} AS c USING (crime_category_key)
         ),
         comparisons AS (
             SELECT
@@ -111,28 +98,30 @@ def fine_trends(connection, gold_schema: str) -> list[dict]:
     offence and up to two preceding offences, for a maximum of three rows.
     """
     fact = _table(gold_schema, "fact_fine_tier")
+    offences = _table(gold_schema, "dim_offence")
 
     return _query_rows(
         connection,
         f"""
         SELECT
-            penalty_tier,
-            offence_code,
-            description,
-            fine_amount_jmd,
-            demerit_points,
-            cumulative_fines_jmd,
-            three_offence_average_jmd,
-            sum(fine_amount_jmd) OVER (
-                ORDER BY penalty_tier
+            f.penalty_tier,
+            o.offence_code,
+            o.description,
+            f.fine_amount_jmd,
+            f.demerit_points,
+            f.cumulative_fines_jmd,
+            f.three_offence_average_jmd,
+            sum(f.fine_amount_jmd) OVER (
+                ORDER BY f.penalty_tier
                 ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
             ) AS verified_running_total_jmd,
-            avg(fine_amount_jmd) OVER (
-                ORDER BY penalty_tier
+            CAST(round(avg(f.fine_amount_jmd) OVER (
+                ORDER BY f.penalty_tier
                 ROWS BETWEEN 2 PRECEDING AND CURRENT ROW
-            ) AS verified_three_offence_average_jmd
-        FROM {fact}
-        ORDER BY penalty_tier
+            ), 2) AS DECIMAL(14, 2)) AS verified_three_offence_average_jmd
+        FROM {fact} AS f
+        JOIN {offences} AS o USING (offence_key)
+        ORDER BY f.penalty_tier
         """,
     )
 
@@ -147,19 +136,23 @@ def resolution_metrics(connection, gold_schema: str) -> list[dict]:
     row per division and record type.
     """
     fact = _table(gold_schema, "fact_person_status_history")
+    statuses = _table(gold_schema, "dim_person_status")
+    divisions = _table(gold_schema, "dim_division")
 
     return _query_rows(
         connection,
         f"""
         WITH current_cases AS (
             SELECT
-                coalesce(division, '(Unassigned)') AS division,
-                record_type,
-                upper(current_status) AS current_status,
-                CASE WHEN {APPREHENDED_SQL} THEN 1 ELSE 0 END AS is_apprehended,
-                CASE WHEN {RESOLVED_SQL} THEN 1 ELSE 0 END AS is_resolved
-            FROM {fact}
-            WHERE is_current
+                coalesce(d.division, '(Unassigned)') AS division,
+                s.record_type,
+                s.status AS current_status,
+                CASE WHEN s.record_type = 'WANTED' AND s.is_resolved THEN 1 ELSE 0 END AS is_apprehended,
+                CASE WHEN s.is_resolved THEN 1 ELSE 0 END AS is_resolved
+            FROM {fact} AS f
+            JOIN {statuses} AS s USING (person_status_key)
+            LEFT JOIN {divisions} AS d USING (division_key)
+            WHERE f.is_current
         ),
         partition_totals AS (
             SELECT

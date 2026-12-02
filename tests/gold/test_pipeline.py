@@ -53,6 +53,7 @@ class StarSchemaTest(GoldTestCase):
                 "dim_division",
                 "dim_crime_category",
                 "dim_offence",
+                "dim_person",
                 "dim_person_status",
                 "fact_crime_category",
                 "fact_divisional_crime",
@@ -76,18 +77,18 @@ class StarSchemaTest(GoldTestCase):
         self.assertIn("murder_2026", columns)
         murder = self.query(
             """
-            SELECT year, murder_2026, grand_total, reported_pct_change
+            SELECT murder_2025, murder_2026, grand_total_2025, grand_total_2026, reported_pct_change_2026
             FROM group99_gold.fact_divisional_crime
             WHERE division = 'Kingston Central'
-            ORDER BY year
             """
         )
-        self.assertEqual(murder, [(2025, 0, 20, None), (2026, 5, 15, Decimal("-25.00"))])
+        self.assertEqual(murder, [(10, 5, 20, 15, Decimal("-25.00"))])
         fines = self.query(
             """
-            SELECT penalty_tier, offence_code, cumulative_fines_jmd, three_offence_average_jmd
-            FROM group99_gold.fact_fine_tier
-            ORDER BY penalty_tier
+            SELECT f.penalty_tier, o.offence_code, f.cumulative_fines_jmd, f.three_offence_average_jmd
+            FROM group99_gold.fact_fine_tier AS f
+            JOIN group99_gold.dim_offence AS o USING (offence_key)
+            ORDER BY f.penalty_tier
             """
         )
         self.assertEqual(fines[0][0:3], (1, 1, Decimal("1000.00")))
@@ -96,10 +97,12 @@ class StarSchemaTest(GoldTestCase):
         self.assertAlmostEqual(fines[1][3], 13000.0)
         history = self.query(
             """
-            SELECT current_status, is_current
-            FROM group99_gold.fact_person_status_history
-            WHERE person_name = 'DAVE EDWARDS'
-            ORDER BY valid_from
+            SELECT s.status, f.is_current
+            FROM group99_gold.fact_person_status_history AS f
+            JOIN group99_gold.dim_person AS p USING (person_dim_key)
+            JOIN group99_gold.dim_person_status AS s USING (person_status_key)
+            WHERE p.person_name = 'DAVE EDWARDS'
+            ORDER BY f.valid_from
             """
         )
         self.assertEqual(history, [("WANTED", False), ("APPREHENDED", True)])
@@ -110,6 +113,37 @@ class StarSchemaTest(GoldTestCase):
             """
         )
         self.assertEqual(orphans[0][0], 0)
+
+    def test_brief_validation_query_c_ranks_one_row_per_division(self):
+        self.land()
+        build(self.db, GROUP)
+        rows = self.query(
+            """
+            WITH RankedDivisions AS (
+             SELECT division, murder_2026,
+             RANK() OVER (ORDER BY murder_2026 DESC) AS rk,
+             DENSE_RANK() OVER (ORDER BY murder_2026 DESC) AS drk
+             FROM group99_gold.fact_divisional_crime
+            )
+            SELECT * FROM RankedDivisions ORDER BY rk, division
+            """
+        )
+        self.assertEqual(rows, [("St. Ann", 6, 1, 1), ("Kingston Central", 5, 2, 2)])
+
+    def test_fact_tables_hold_keys_and_measures_not_labels(self):
+        self.land()
+        build(self.db, GROUP)
+        for fact in ("fact_crime_category", "fact_fine_tier", "fact_person_status_history"):
+            columns = {row[0] for row in self.query(f"DESCRIBE group99_gold.{fact}")}
+            self.assertFalse(columns & {"division", "crime_category", "description", "person_name"}, fact)
+
+    def test_resolution_rule_lives_on_the_status_dimension(self):
+        self.land()
+        build(self.db, GROUP)
+        self.assertEqual(
+            self.query("SELECT record_type, status FROM group99_gold.dim_person_status WHERE is_resolved ORDER BY 1"),
+            [("MISSING", "LOCATED_SAFE"), ("WANTED", "APPREHENDED")],
+        )
 
     def test_missing_murder_2026_rolls_back_the_gold_schema(self):
         crime = [{"division": "A", "stats_2024": {"robbery": 1, "grand_total": 1}, "pct_change_total": None}]
@@ -170,19 +204,23 @@ class AnalyticsTest(GoldTestCase):
         self.land()
         build(self.db, GROUP)
         with duckdb.connect(str(self.db)) as connection:
+            murder_2026 = """
+                crime_category_key = (SELECT crime_category_key FROM group99_gold.dim_crime_category
+                                      WHERE crime_category = 'murder') AND year = 2026"""
             connection.execute(
-                """
+                f"""
                 UPDATE group99_gold.fact_crime_category
                 SET incident_count = 6
-                WHERE division = 'Kingston Central' AND year = 2026 AND crime_category = 'murder'
+                WHERE {murder_2026} AND division_key = (
+                    SELECT division_key FROM group99_gold.dim_division WHERE division = 'Kingston Central')
                 """
             )
+            connection.execute("INSERT INTO group99_gold.dim_division VALUES (99, 'Portland')")
             connection.execute(
-                """
+                f"""
                 INSERT INTO group99_gold.fact_crime_category
-                SELECT division_key, crime_category_key, 'Portland', year, crime_category, 1
-                FROM group99_gold.fact_crime_category
-                WHERE division = 'St. Ann' AND year = 2026 AND crime_category = 'murder'
+                SELECT 99, crime_category_key, year, 1 FROM group99_gold.fact_crime_category
+                WHERE {murder_2026} LIMIT 1
                 """
             )
             rows = {
@@ -210,7 +248,7 @@ class AnalyticsTest(GoldTestCase):
         ]
         result = subprocess.run(command, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(json.loads(result.stdout)["tables"]), 8)
+        self.assertEqual(len(json.loads(result.stdout)["tables"]), 9)
         analytics = command[:4] + ["analytics", "--group", GROUP, "--database", str(self.db)]
         result = subprocess.run(analytics, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
