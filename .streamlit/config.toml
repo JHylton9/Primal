@@ -1,10 +1,51 @@
-[theme]
-base = "light"
-primaryColor = "#0B3A66"
-backgroundColor = "#F3F6FA"
-secondaryBackgroundColor = "#FFFFFF"
-textColor = "#142033"
-font = "sans serif"
+# "Night shift duty board": police-uniform navy, badge-gold accent, signage lettering.
+# Fonts are bundled in static/fonts (SIL Open Font License), so the app looks the same
+# offline, e.g. in a presentation room without internet.
+
+[server]
+enableStaticServing = true
 
 [browser]
 gatherUsageStats = false
+
+[theme]
+base = "dark"
+primaryColor = "#E0B03C"                    # badge gold: the one accent
+backgroundColor = "#0D1828"                 # night navy
+secondaryBackgroundColor = "#142338"        # panels, inputs, tables
+textColor = "#E6ECF4"
+linkColor = "#5AA2EC"
+borderColor = "#22344F"
+dataframeBorderColor = "#22344F"
+dataframeHeaderBackgroundColor = "#172A43"
+showWidgetBorder = true
+baseRadius = "small"
+font = "Public Sans"
+headingFont = "Barlow Semi Condensed"
+headingFontWeights = [700, 600, 600, 600, 600, 600]
+metricValueFontWeight = 600
+chartCategoricalColors = ["#E0B03C", "#5AA2EC", "#E5675C", "#7CC4A4", "#B7A3E0"]
+
+[theme.sidebar]
+backgroundColor = "#0A1320"
+secondaryBackgroundColor = "#142338"
+
+[[theme.fontFaces]]
+family = "Public Sans"
+url = "app/static/fonts/public-sans-latin-wght-normal.woff2"
+weight = "100 900"
+
+[[theme.fontFaces]]
+family = "Barlow Semi Condensed"
+url = "app/static/fonts/barlow-semi-condensed-latin-500-normal.woff2"
+weight = 500
+
+[[theme.fontFaces]]
+family = "Barlow Semi Condensed"
+url = "app/static/fonts/barlow-semi-condensed-latin-600-normal.woff2"
+weight = 600
+
+[[theme.fontFaces]]
+family = "Barlow Semi Condensed"
+url = "app/static/fonts/barlow-semi-condensed-latin-700-normal.woff2"
+weight = 700

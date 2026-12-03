@@ -7,11 +7,15 @@ The app only reads DuckDB.
     uv run streamlit run group01_jcf_analytics_app.py
 """
 
+import csv
+import io
 import os
 from datetime import date, datetime
 from decimal import Decimal
+from html import escape
 from pathlib import Path
 
+import altair as alt
 import duckdb
 import streamlit as st
 
@@ -92,6 +96,18 @@ def bronze_summary(database, group):
             """,
         )
     return result
+
+
+def last_loaded(database, group):
+    """When raw data was last loaded (latest Bronze manifest entry), or None if unknown."""
+    schema = layer_schema(group, "bronze")
+    try:
+        with _connect(database) as connection:
+            return connection.execute(
+                f"SELECT max(ingested_at) FROM {quote(schema)}.{quote(MANIFEST_TABLE)}"
+            ).fetchone()[0]
+    except (ValueError, duckdb.Error):
+        return None
 
 
 def bronze_records(database, group, table, limit=100):
@@ -208,6 +224,17 @@ def _percent(value):
     return f"{float(value):.2f}%"
 
 
+def _headline_percent(value):
+    """25.0 -> '25%', 30.77 -> '30.8%': a headline needs one glance, not two decimals."""
+    if value is None:
+        return "—"
+    return f"{float(value):.1f}".removesuffix(".0") + "%"
+
+
+def _headline_money(value):
+    return "—" if value is None else f"J${float(value):,.0f}"
+
+
 def _resolve_database(database):
     """Resolve a warehouse path from the project root, not the process working directory."""
     path = Path(database)
@@ -238,6 +265,123 @@ def _sidebar():
     return group, database
 
 
+# Colours repeat .streamlit/config.toml; the CSS only styles what the theme cannot reach.
+GOLD, BLUE, RULE, PANEL, MUTED = "#E0B03C", "#5AA2EC", "#22344F", "#142338", "#93A4BD"
+
+STYLE = f"""
+<style>
+.jcf-head {{ border-left: 4px solid {GOLD}; padding: 0.1rem 0 0.1rem 1rem; margin: 0 0 1.75rem; }}
+.jcf-head h1 {{
+  font-family: "Barlow Semi Condensed", sans-serif; font-weight: 700; font-size: 2.6rem;
+  line-height: 1.05; letter-spacing: 0.005em; margin: 0; padding: 0;
+}}
+.jcf-head p {{ color: {MUTED}; margin: 0.4rem 0 0; max-width: 62ch; }}
+.jcf-head .jcf-fresh {{ font-size: 0.85rem; margin-top: 0.3rem; }}
+.kpi-band {{
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1px;
+  background: {RULE}; border: 1px solid {RULE}; border-radius: 6px; overflow: hidden; margin: 0.5rem 0 2rem;
+}}
+.kpi {{ background: {PANEL}; padding: 1.1rem 1.25rem 1.2rem; }}
+.kpi-value {{
+  font-family: "Barlow Semi Condensed", sans-serif; font-weight: 600; font-size: 2.75rem;
+  line-height: 1; color: {GOLD}; font-variant-numeric: tabular-nums;
+}}
+.kpi-label {{ margin-top: 0.55rem; font-size: 0.95rem; }}
+.kpi-note {{ margin-top: 0.2rem; font-size: 0.82rem; color: {MUTED}; }}
+</style>
+"""
+
+
+def _header(group, loaded_at=None):
+    st.markdown(STYLE, unsafe_allow_html=True)
+    freshness = (
+        f"Data last loaded {loaded_at:%d %B %Y at %H:%M} UTC."
+        if loaded_at
+        else "No data loaded yet. Run <code>uv run primal run</code>."
+    )
+    st.markdown(
+        f"""<header class="jcf-head"><h1>JCF Medallion Analytics</h1>
+        <p>Raw landing, case status history and crime analytics for {escape(group)},
+        read directly from the warehouse.</p>
+        <p class="jcf-fresh">{freshness}</p></header>""",
+        unsafe_allow_html=True,
+    )
+
+
+def _kpi_band(items):
+    """The duty board: one band of headline figures, each with a plain-language label."""
+    cells = "".join(
+        f'<div class="kpi"><div class="kpi-value">{escape(value)}</div>'
+        f'<div class="kpi-label">{escape(label)}</div><div class="kpi-note">{escape(note)}</div></div>'
+        for value, label, note in items
+    )
+    st.markdown(f'<section class="kpi-band" aria-label="Key figures">{cells}</section>', unsafe_allow_html=True)
+
+
+def _columns(**labels):
+    """Plain-language headers for st.dataframe; columns not listed keep their name."""
+    config = {}
+    for name, label in labels.items():
+        if isinstance(label, tuple):
+            label, kind, fmt, *width = label
+            config[name] = kind(label, format=fmt, width=width[0] if width else None)
+        else:
+            config[name] = st.column_config.Column(label)
+    return config
+
+
+def _status_timeline(history):
+    """One bar per SCD Type 2 version: expired history in slate, the active version in gold."""
+    today = datetime.now()
+    rows = [
+        {
+            "Person": f"{row['person_name']} ({row['record_type'].lower()})",
+            "Status": row["current_status"],
+            "State": "Active" if row["is_current"] else "Expired",
+            # ISO text: the chart spec is JSON, which has no datetime type.
+            "From": row["valid_from"].isoformat(),
+            "To": (row["valid_to"] or today).isoformat(),
+            "Ends": "still open" if row["valid_to"] is None else row["valid_to"].strftime("%Y-%m-%d %H:%M"),
+        }
+        for row in history
+    ]
+    people = len({row["Person"] for row in rows})
+    bars = (
+        alt.Chart(alt.Data(values=rows))
+        .mark_bar(height=14, cornerRadius=2)
+        .encode(
+            y=alt.Y(
+                "Person:N", title=None, sort=alt.EncodingSortField("From", op="min"), axis=alt.Axis(labelLimit=260)
+            ),
+            x=alt.X("From:T", title=None),
+            x2="To:T",
+            color=alt.Color(
+                "State:N",
+                scale=alt.Scale(domain=["Active", "Expired"], range=[GOLD, "#4A5F7E"]),
+                legend=alt.Legend(title=None, orient="top"),
+            ),
+            tooltip=["Person:N", "Status:N", "State:N", alt.Tooltip("From:T", format="%Y-%m-%d %H:%M"), "Ends:N"],
+        )
+    )
+    # Dark text on gold, light text on slate, so every label stays readable.
+    labels = bars.mark_text(align="left", dx=4, fontSize=11).encode(
+        text="Status:N",
+        color=alt.condition(alt.datum.State == "Active", alt.value("#0D1828"), alt.value("#E6ECF4")),
+    )
+    st.altair_chart((bars + labels).properties(height=max(120, 30 * people)), width="stretch")
+
+
+def _download(rows, filename, label):
+    """A CSV copy of exactly what the table shows, for spreadsheets and briefings."""
+    if not rows:
+        return
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=list(rows[0]))
+    writer.writeheader()
+    writer.writerows(rows)
+    st.download_button(label, buffer.getvalue(), file_name=filename, mime="text/csv")
+
+
 def _guard(action):
     try:
         return True, action()
@@ -248,7 +392,7 @@ def _guard(action):
 
 def render_bronze(database, group):
     st.subheader("Raw landing and audit")
-    st.caption("Source values are unchanged. Every staged row carries ingested_at and source_filename.")
+    st.caption("Source files exactly as received. Every row records when it was loaded and which file it came from.")
     ok, summary = _guard(lambda: bronze_summary(database, group))
     if not ok:
         return
@@ -269,13 +413,15 @@ def render_bronze(database, group):
 
 
 def render_silver(database, group):
-    st.subheader("CDC status history")
-    st.caption("Active rows are the current SCD Type 2 version. Expired rows are closed history.")
+    st.subheader("Case status history")
+    st.caption(
+        "Each status change opens a new version. Active is a person's status today; expired versions are the history."
+    )
     ok, divisions = _guard(lambda: silver_divisions(database, group))
     if not ok:
         return
     name_col, division_col, state_col = st.columns(3)
-    name = name_col.text_input("Person name", placeholder="Edwards")
+    name = name_col.text_input("Person name", placeholder="e.g. Edwards")
     division = division_col.selectbox("Division", ["All", *divisions])
     state = state_col.radio("Record state", STATES, horizontal=True)
     ok, history = _guard(lambda: silver_history(database, group, name, division, state))
@@ -288,32 +434,77 @@ def render_silver(database, group):
     first.metric("Versions", f"{len(history):,}")
     second.metric("Active", f"{active:,}")
     third.metric("Expired", f"{expired:,}")
-    st.bar_chart(
-        [{"record_state": "Active", "versions": active}, {"record_state": "Expired", "versions": expired}],
-        x="record_state",
-        y="versions",
-    )
     if not visible:
-        st.info("No history rows match these filters.")
+        st.info("No status history matches these filters. Clear the name or choose All divisions.")
         return
-    st.dataframe(visible, width="stretch", hide_index=True)
+    _status_timeline(history)
+    st.dataframe(
+        visible,
+        width="stretch",
+        hide_index=True,
+        column_order=[
+            "person_name",
+            "record_type",
+            "division",
+            "current_status",
+            "record_state",
+            "valid_from",
+            "valid_to",
+            "version",
+            "change_type",
+            "offence",
+            "gender",
+            "age",
+        ],
+        column_config=_columns(
+            person_name="Name",
+            record_type="Register",
+            division="Division",
+            current_status="Status",
+            record_state="State",
+            valid_from=("From", st.column_config.DatetimeColumn, "YYYY-MM-DD HH:mm", "medium"),
+            valid_to=("To", st.column_config.DatetimeColumn, "YYYY-MM-DD HH:mm", "medium"),
+            version="Version",
+            change_type="Change",
+            offence="Offence",
+            gender="Gender",
+            age="Age",
+        ),
+    )
 
 
 def render_gold(database, group):
     st.subheader("Operational analytics")
-    st.caption("Rankings, running fines, and current apprehension and resolution rates.")
+    st.caption("Division rankings, fine escalation, and how many cases are resolved today.")
     ok, snapshot = _guard(lambda: gold_snapshot(database, group))
     if not ok:
         return
     kpis = snapshot["kpis"]
-    leader = kpis["murder_leader"] or "—"
-    count = "" if kpis["murder_leader_count"] is None else f" ({kpis['murder_leader_count']})"
-    top = st.columns(2)
-    bottom = st.columns(2)
-    top[0].metric(f"Murder leader {kpis['latest_year'] or ''}".strip(), f"{leader}{count}")
-    top[1].metric("Wanted apprehension", _percent(kpis["wanted_apprehension_pct"]))
-    bottom[0].metric("Case resolution", _percent(kpis["resolution_pct"]))
-    bottom[1].metric("Cumulative fines", _money(kpis["cumulative_fines_jmd"]))
+    year = kpis["latest_year"] or ""
+    _kpi_band(
+        [
+            (
+                "—" if kpis["murder_leader_count"] is None else str(kpis["murder_leader_count"]),
+                f"Murders in {kpis['murder_leader'] or 'the leading division'}",
+                f"Highest of any division in {year}",
+            ),
+            (
+                _headline_percent(kpis["wanted_apprehension_pct"]),
+                "Wanted persons apprehended",
+                f"Of {kpis['wanted_people']} people on the wanted list",
+            ),
+            (
+                _headline_percent(kpis["resolution_pct"]),
+                "Cases resolved",
+                f"Apprehended or located safe, of {kpis['tracked_people']} cases",
+            ),
+            (
+                _headline_money(kpis["cumulative_fines_jmd"]),
+                "Total of all scheduled fines",
+                "Sum of every offence on the fine schedule",
+            ),
+        ]
+    )
 
     rankings = snapshot["crime_rankings"]
     years = sorted({row["year"] for row in rankings})
@@ -327,22 +518,50 @@ def render_gold(database, group):
     )
     selected = [row for row in rankings if row["year"] == year and row["crime_category"] == category]
     st.markdown("**Division ranking**")
-    st.dataframe(selected, width="stretch", hide_index=True)
+    st.dataframe(
+        selected,
+        width="stretch",
+        hide_index=True,
+        column_order=[
+            "division_rank",
+            "division_dense_rank",
+            "division",
+            "incident_count",
+            "prior_year_count",
+            "year_over_year_pct_change",
+            "division_share_pct",
+        ],
+        column_config=_columns(
+            division_rank="Rank",
+            division_dense_rank="Dense rank",
+            division="Division",
+            incident_count="Incidents",
+            prior_year_count="Prior year",
+            year_over_year_pct_change=("Change vs prior year", st.column_config.NumberColumn, "%.1f%%"),
+            division_share_pct=("Share of total", st.column_config.NumberColumn, "%.1f%%"),
+        ),
+    )
+    _download(selected, f"division_ranking_{category}_{year}.csv", "Download ranking as CSV")
     if selected:
         st.bar_chart(
-            [{"division": row["division"], "incidents": row["incident_count"]} for row in selected],
-            x="division",
-            y="incidents",
+            [{"Division": row["division"], "Incidents": row["incident_count"]} for row in selected],
+            x="Division",
+            y="Incidents",
+            x_label="",
+            y_label=f"{category.replace('_', ' ').capitalize()} incidents, {year}",
             horizontal=True,
+            sort="-Incidents",  # ranked, highest first, to match the table
+            color=GOLD,
+            alt=f"Divisions ranked by {category.replace('_', ' ')} incidents in {year}",
         )
 
     st.markdown("**Fine escalation**")
     fines = [
         {
-            "penalty_tier": int(row["penalty_tier"]),
-            "fine_amount_jmd": float(row["fine_amount_jmd"]),
-            "cumulative_fines_jmd": float(row["cumulative_fines_jmd"]),
-            "three_offence_average_jmd": float(row["three_offence_average_jmd"]),
+            "Penalty tier": int(row["penalty_tier"]),
+            "Fine": float(row["fine_amount_jmd"]),
+            "Running total": float(row["cumulative_fines_jmd"]),
+            "3-offence average": float(row["three_offence_average_jmd"]),
         }
         for row in snapshot["fine_trends"]
     ]
@@ -350,22 +569,73 @@ def render_gold(database, group):
         # Separate charts: the running total grows to hundreds of thousands, which would
         # flatten the per-offence lines if they shared one axis.
         running, moving = st.columns(2)
-        running.caption("Running total of fines (J$)")
-        running.area_chart(fines, x="penalty_tier", y="cumulative_fines_jmd")
-        moving.caption("Fine per offence vs 3-offence moving average (J$)")
-        moving.line_chart(fines, x="penalty_tier", y=["fine_amount_jmd", "three_offence_average_jmd"])
-    st.dataframe(snapshot["fine_trends"], width="stretch", hide_index=True)
+        running.caption("Running total of fines, lowest tier to highest")
+        running.area_chart(
+            fines,
+            x="Penalty tier",
+            y="Running total",
+            y_label="J$",
+            color=BLUE,
+            alt="Running total of scheduled fines by penalty tier",
+        )
+        moving.caption("Each offence's fine against the 3-offence moving average")
+        moving.line_chart(
+            fines,
+            x="Penalty tier",
+            y=["Fine", "3-offence average"],
+            y_label="J$",
+            color=[BLUE, GOLD],
+            alt="Fine per offence and 3-offence moving average by penalty tier",
+        )
+    money = st.column_config.NumberColumn
+    st.dataframe(
+        snapshot["fine_trends"],
+        width="stretch",
+        hide_index=True,
+        column_order=[
+            "penalty_tier",
+            "offence_code",
+            "description",
+            "fine_amount_jmd",
+            "demerit_points",
+            "cumulative_fines_jmd",
+            "three_offence_average_jmd",
+        ],
+        column_config=_columns(
+            penalty_tier="Tier",
+            offence_code="Code",
+            description="Offence",
+            fine_amount_jmd=("Fine", money, "J$%,.0f"),
+            demerit_points="Points",
+            cumulative_fines_jmd=("Running total", money, "J$%,.0f"),
+            three_offence_average_jmd=("3-offence average", money, "J$%,.0f"),
+        ),
+    )
+    _download(snapshot["fine_trends"], "fine_escalation.csv", "Download fines as CSV")
 
     st.markdown("**Apprehension and resolution**")
-    st.dataframe(snapshot["resolution_metrics"], width="stretch", hide_index=True)
+    st.dataframe(
+        snapshot["resolution_metrics"],
+        width="stretch",
+        hide_index=True,
+        column_config=_columns(
+            division="Division",
+            record_type="Register",
+            total_people="People",
+            apprehended_people="Apprehended",
+            resolved_people="Resolved",
+            apprehension_pct=("Apprehension rate", st.column_config.NumberColumn, "%.1f%%"),
+            resolution_pct=("Resolution rate", st.column_config.NumberColumn, "%.1f%%"),
+        ),
+    )
+    _download(snapshot["resolution_metrics"], "apprehension_and_resolution.csv", "Download resolution as CSV")
 
 
 def main():
     st.set_page_config(page_title="JCF Medallion Analytics", layout="wide")
     group, database = _sidebar()
-    st.title("JCF Medallion Analytics")
-    st.caption(f"{group}  ·  Bronze landing, Silver history, Gold operations")
-    bronze_tab, silver_tab, gold_tab = st.tabs(["Bronze", "Silver", "Gold"])
+    _header(group, last_loaded(database, group))
+    bronze_tab, silver_tab, gold_tab = st.tabs(["Bronze: raw landing", "Silver: case history", "Gold: analytics"])
     with bronze_tab:
         render_bronze(database, group)
     with silver_tab:

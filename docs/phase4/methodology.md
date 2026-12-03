@@ -11,9 +11,12 @@ sidebar selects the group and database.
 
 | Tab | Purpose | What it shows |
 | --- | --- | --- |
-| Bronze | Prove raw landing and lineage | Audit pass/fail, rows per table, ingestion manifest with timestamps, raw row preview (allow-listed tables, bounded row count) |
-| Silver | Look up CDC status history | Filter by person name (case-insensitive), division and Active/Expired state; counts of active vs expired SCD Type 2 versions |
-| Gold | Executive analytics | KPI cards (murder leader, wanted apprehension %, case resolution %, cumulative fines), division ranking by year and category, fine running total and moving average, resolution table |
+| Bronze: raw landing | Prove raw landing and lineage | Audit pass/fail, rows per table, ingestion manifest with timestamps, raw row preview (allow-listed tables, bounded row count). Column names stay raw on purpose: this tab shows the source as it landed |
+| Silver: case history | Look up CDC status history | Filter by person name (case-insensitive), division and Active/Expired state; counts of active and expired versions; a status timeline with one bar per SCD Type 2 version (gold = active, slate = expired); the version table |
+| Gold: analytics | Executive analytics | A band of four headline figures (murder leader, wanted apprehension rate, case resolution rate, total of scheduled fines); division ranking by year and category, sorted highest first; fine running total and 3-offence moving average; resolution table. Each table can be downloaded as CSV |
+
+The header shows when the data was last loaded (latest Bronze manifest timestamp), so a
+reader knows how current the figures are.
 
 ## Design decisions
 
@@ -25,6 +28,13 @@ sidebar selects the group and database.
 - Missing layers produce a message naming the command to run, not a stack trace.
 - The fine running total and the per-offence values are drawn on separate charts,
   because their scales differ by an order of magnitude.
+- Visual identity ("night shift duty board"): police-uniform navy background, badge
+  gold as the single accent, Barlow Semi Condensed for headings and figures, Public Sans
+  for text. The theme lives in `.streamlit/config.toml`; fonts are bundled in
+  `static/fonts/` (SIL Open Font License), so the app looks the same offline.
+- Tables shown to executives use plain-language headers ("Change vs prior year"
+  rather than `year_over_year_pct_change`) and formatted values; headline figures are
+  rounded for a single glance, while the tables keep full precision.
 
 ## Tests
 
