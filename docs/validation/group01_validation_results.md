@@ -1,6 +1,6 @@
 # group01 pipeline validation results
 
-Generated 2026-12-02 18:41 UTC by `uv run primal validate` against `group01_jcf.duckdb`.
+Generated 2026-12-03 14:15 UTC by `uv run primal validate` against `group01_jcf.duckdb`.
 Overall: **PASS**
 
 ## Suite A - Bronze metadata audit verification
